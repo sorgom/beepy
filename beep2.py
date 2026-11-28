@@ -1,6 +1,7 @@
 #   ============================================================
 #   beeping training enhancer
 #   ============================================================
+from collections import Counter
 from datetime import datetime
 from getopt import getopt
 from modBeeper import Beeper
@@ -8,8 +9,6 @@ from os.path import isfile
 from sys import argv
 from threading import Event
 import random, re, signal
-from collections import Counter
-from json import dump, load
 
 class Step(object):
     def __init__(self, val:int, sec:int):
@@ -25,6 +24,7 @@ class Base(object):
         self.next = self.now()
         self.exit = Event()
         self.stats = Counter()
+        self.up    = 0
         for sig in ('TERM', 'INT'):
             signal.signal(getattr(signal, 'SIG' + sig), self.quit)
         random.seed()
@@ -98,6 +98,8 @@ class Sequence(object):
         self.next = None
         self.base = base
         self.sec = 0
+
+        self.sval = lambda val : max(0, int(val) + base.up) 
 
     def setNext(self, next:'Sequence'):
         self.next = next
@@ -177,7 +179,7 @@ class SeqTime(Sequence):
             m = rx.match(n)
             if m:
                 cval, cmin = m.groups()
-                val = int(cval)
+                val = self.sval(cval)
                 min = float(cmin) if cmin and cmin != '.' else mins
                 sec = int(min * 60)
                 if lastv == val:
@@ -199,15 +201,14 @@ class SeqTime(Sequence):
         return super().getFirstVal(lastVal)
 
 class SeqRand(Sequence):
-    def __init__(self, base:Base, maxv, dur, num, minv=0, ffak=1, fav=-1):
+    def __init__(self, base:Base, maxv, dur, num, minv=0, ffak=1, fav=None):
         super().__init__(base)
-        maxv = int(maxv)
-        minv = int(minv)
-        fav = int(fav)
+        maxv = self.sval(maxv)
+        minv = self.sval(minv)
+        fav = maxv if fav is None else self.sval(fav)
         num = max(5, int(num))
         vals = list(range(maxv + 1))
         self.vals = vals[minv:]
-        fav = fav if fav in self.vals else maxv
         ffak = max(0.2, float(ffak))
         ratio = (1 / ffak) ** (1 / max(fav, maxv - fav))
         self.tfaks = [ ratio ** abs(fav - v) for v in vals]
@@ -332,38 +333,42 @@ class Runtime(Base):
         self.fs -= 1
 
     def add(self, args):
-        opts, args = getopt(args, 'SPIB:Llrt:')
+        opts, args = getopt(args, 'SPIB:Llrt:s:')
+
+        for o, v in opts:
+            if (o == '-s'):
+                self.up = int(v)
+
         if (args and isfile(args[0])):
             self.addF(args[0])
             args.clear()
 
-        if opts:
-            for o, v in opts:
-                # stats only
-                if (o == '-S'):
-                    self.dumpStats()
-                    exit()
-                # preview only
-                elif (o == '-P'):
-                    self.preview = True
-                # info only
-                elif (o == '-I'):
-                    self.info = True
-                # loop only
-                elif (o == '-L'):
-                    self.lo = True
-                # backward loop
-                elif (o == '-B'):
-                    self.back = int(v)
-                # loop announcement
-                elif (o == '-l'):
-                    if self.pLoop is None and self.fs < 2:
-                        self.pLoop = len(self.seqs)
-                elif (o == '-r'):
-                    self.seqs.append(SeqRand(self, *args))
-                    args.clear()
-                elif (o == '-t'):
-                    self.mins = float(v)
+        for o, v in opts:
+            # stats only
+            if (o == '-S'):
+                self.dumpStats()
+                exit()
+            # preview only
+            elif (o == '-P'):
+                self.preview = True
+            # info only
+            elif (o == '-I'):
+                self.info = True
+            # loop only
+            elif (o == '-L'):
+                self.lo = True
+            # backward loop
+            elif (o == '-B'):
+                self.back = int(v)
+            # loop announcement
+            elif (o == '-l'):
+                if self.pLoop is None and self.fs < 2:
+                    self.pLoop = len(self.seqs)
+            elif (o == '-r'):
+                self.seqs.append(SeqRand(self, *args))
+                args.clear()
+            elif (o == '-t'):
+                self.mins = float(v)
 
         if args:
             self.seqs.append(SeqTime(self, self.mins, *args))
