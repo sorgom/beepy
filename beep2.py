@@ -9,6 +9,7 @@ from os.path import isfile
 from sys import argv
 from threading import Event
 import random, re, signal
+from minlevel import MinLevel
 
 class Step(object):
     def __init__(self, val:int, sec:int):
@@ -24,7 +25,8 @@ class Base(object):
         self.next = self.now()
         self.exit = Event()
         self.stats = Counter()
-        self.up    = 0
+        self.up = 0
+        self.mml = MinLevel(0.5)
         for sig in ('TERM', 'INT'):
             signal.signal(getattr(signal, 'SIG' + sig), self.quit)
         random.seed()
@@ -99,7 +101,8 @@ class Sequence(object):
         self.base = base
         self.sec = 0
 
-        self.sval = lambda val : max(0, int(val) + base.up) 
+        self.sval = lambda val : max(0, int(val) + base.up)
+        self.mml = lambda a : base.mml.fl(a) 
 
     def setNext(self, next:'Sequence'):
         self.next = next
@@ -201,18 +204,27 @@ class SeqTime(Sequence):
         return super().getFirstVal(lastVal)
 
 class SeqRand(Sequence):
-    def __init__(self, base:Base, maxv, dur, num, minv=0, ffak=1, fav=None):
+    def __init__(self, base:Base, maxv, dur, num=0, minv=0, ffak=None, fav=None):
         super().__init__(base)
-        maxv = self.sval(maxv)
         minv = self.sval(minv)
+        maxv = max(minv + 1, self.sval(maxv))
         fav = maxv if fav is None else self.sval(fav)
         num = max(5, int(num))
         vals = list(range(maxv + 1))
-        self.vals = vals[minv:]
-        ffak = max(0.2, float(ffak))
-        ratio = (1 / ffak) ** (1 / max(fav, maxv - fav))
-        self.tfaks = [ ratio ** abs(fav - v) for v in vals]
+        self.tfaks = [ 1 for _ in vals]
+        if ffak:
+            ffak = max(0.2, float(ffak))
+            mxd = max(maxv - fav, fav - minv)
+            print('mxd', mxd)
+            if ffak < 1:
+                lim = lambda v : min(1, v)
+            else:
+                lim = lambda v : max(1, v)
+            fst = (ffak - 1) / mxd
+            print('fst', fst)
+            self.tfaks = [ lim(ffak - abs(fav - v) * fst) for v in vals]
 
+        self.vals = vals[minv:]
         self.dur = float(dur)
         self.sec = int(self.dur * 60)
         self.num = int(num)
@@ -222,7 +234,8 @@ class SeqRand(Sequence):
         self.xav = max(1, num / (maxv + 1 - minv))
         self.iav = int(self.xav)
         self.firstVal = random.randint(1, 2)
-        self.lowest = 1 / 3
+        print(*enumerate(self.tfaks))
+        # exit()
 
     def follows(self, v1, v2):
         return v1 != v2 and abs(v1 - v2) < 3
@@ -268,43 +281,36 @@ class SeqRand(Sequence):
                 lastv = self.nval(vmin, self.minv)
   
         while True:
-            ok = False
+            sw = False
             l1 = self.rndList(self.firstVal)
             l2 = self.rndList(lastv)
             l2.reverse()
             src = l1
-            last = None
-            tmp = []
-            for p in range(self.num):
-                if not ok:
-                    if (last is not None) and self.follows(last, l2[p]):
-                        src = l2
-                        ok = True
-                    else:
-                        last = l1[p]
-                tmp.append(src[p])
+            for p in range(1, self.num):
+                if (not sw) and self.follows(l1[p - 1], l2[p]):
+                    sw = True
+                    src = l2
+                l1[p] = src[p]
 
-            if ok and self.fav in tmp and self.maxv in tmp:
-            #     nfd += 1
-            #     if self.vol(tmp) > self.vol(res):
-            #         res = tmp.copy()
-            # if res and nfd > 4:
-            #     break
-                res = tmp.copy()
+            if sw and self.fav in l1 and self.maxv in l1:
+                nfd += 1
+                if self.vol(l1) > self.vol(res):
+                    res = l1.copy()
+            if res and nfd > 5:
                 break
         
         
         ts = [random.uniform(1, 2) for n in range(self.num)]
         fk =  max(1.0, self.xav / res.count(self.fav))
         for n, v in enumerate(res):
-            if v == self.fav:
-                ts[n] *= fk
-            else:
-                ts[n] = max(self.lowest, ts[n] * self.tfaks[v])
+            ts[n] *= self.tfaks[v] * (fk if v == self.fav else 1)
 
+        # normalize minutes
         fk = self.dur / sum(ts)
-        ts = [int(t * 60 * fk) for t in ts]
-        ts[int(self.num / 2)] += self.sec - sum(ts)
+        ts = self.mml([t * fk for t in ts])
+        # seconds
+        ts = [int(t * 60) for t in ts]
+        ts[ts.index(max(ts))] += self.sec - sum(ts)
         self.steps = [ Step(*v) for v in zip(res, ts)]
 
     def announce(self):
