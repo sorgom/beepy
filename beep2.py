@@ -215,16 +215,16 @@ class SeqRand(Sequence):
         if ffak:
             ffak = max(0.2, float(ffak))
             mxd = max(maxv - fav, fav - minv)
-            print('mxd', mxd)
             if ffak < 1:
                 lim = lambda v : min(1, v)
             else:
                 lim = lambda v : max(1, v)
             fst = (ffak - 1) / mxd
-            print('fst', fst)
             self.tfaks = [ lim(ffak - abs(fav - v) * fst) for v in vals]
 
         self.vals = vals[minv:]
+        self.set = set(self.vals)
+        self.vol = len(self.vals)
         self.dur = float(dur)
         self.sec = int(self.dur * 60)
         self.num = int(num)
@@ -234,8 +234,10 @@ class SeqRand(Sequence):
         self.xav = max(1, num / (maxv + 1 - minv))
         self.iav = int(self.xav)
         self.firstVal = random.randint(1, 2)
-        print(*enumerate(self.tfaks))
-        # exit()
+        if fav == maxv:
+            self.ok = lambda a: fav in a
+        else:
+            self.ok = lambda a: fav in a and maxv in a
 
     def follows(self, v1, v2):
         return v1 != v2 and abs(v1 - v2) < 3
@@ -246,10 +248,8 @@ class SeqRand(Sequence):
         sel = [v for v in range(tmin, tmax) if v != val]
         return random.choice(sel)
 
-    def vol(self, a:list) -> float:
-        if not a: return 0
-        c = [ a.count(v) for v in self.vals if v in a]
-        return len(c) * min(c) / max(c)
+    # def vol(self, a:list) -> float:
+    #     return len(set(a).intersection(self.set))
 
     def canStart(self) -> tuple:
         return (self.minv, self.maxv)
@@ -270,8 +270,6 @@ class SeqRand(Sequence):
         return l
 
     def gen(self):
-        res = []
-        nfd = 0
         lastv = 1
         if self.next:
             vmin, vmax = self.next.canStart()
@@ -280,6 +278,9 @@ class SeqRand(Sequence):
             else:
                 lastv = self.nval(vmin, self.minv)
   
+        res = []
+        nfd = 0
+        lvol = 0
         while True:
             sw = False
             l1 = self.rndList(self.firstVal)
@@ -292,12 +293,15 @@ class SeqRand(Sequence):
                     src = l2
                 l1[p] = src[p]
 
-            if sw and self.fav in l1 and self.maxv in l1:
+            if sw and self.ok(l1):
                 nfd += 1
-                if self.vol(l1) > self.vol(res):
+                vol = len(set(l1).intersection(self.vals))
+                # print(*l1, ':', vol, self.vol)
+                if vol > lvol:
+                    # print('*')
                     res = l1.copy()
-            if res and nfd > 5:
-                break
+                    if vol == self.vol or nfd > 2: break
+                    lvol = vol
         
         
         ts = [random.uniform(1, 2) for n in range(self.num)]
