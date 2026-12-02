@@ -48,17 +48,17 @@ if __name__ == '__main__':
     try:
         import matplotlib.pyplot as plt
         from os import chdir
-        from os.path import dirname
-        chdir(dirname(__file__))
+        from sys import path as spath
+        chdir(spath[0])
 
         pvals = lambda vs, label, color : plt.plot(x, vs, label=label, color=color, marker='o', markersize='3')
 
         plt.axhline(ml, label='level', color='cyan')
-        pvals(ts, 'vals', '#AAA')
-        plt.axhline(a, label='avrg', color='#888')
+        pvals(ts, 'vals', '#888')
+        plt.axhline(a, label='avrg', color='#AAA')
         pvals(res, 'res', 'red' if a < ml else 'green')
         plt.legend()
-    #    plt.savefig('tmp.svg')
+        # plt.savefig('tmp.svg')
         plt.savefig('tmp.jpg', dpi=200, bbox_inches='tight')
 
     except Exception:

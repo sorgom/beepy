@@ -25,7 +25,10 @@ class Base(object):
         self.next = self.now()
         self.exit = Event()
         self.stats = Counter()
+        # up shift
         self.up = 0
+        # duration factor
+        self.fdur = 1.0
         self.mml = MinLevel(0.5)
         for sig in ('TERM', 'INT'):
             signal.signal(getattr(signal, 'SIG' + sig), self.quit)
@@ -177,20 +180,26 @@ class SeqTime(Sequence):
         # $2 min float
         mins = float(mins)
         rx = re.compile(r'^(\d+)(?::(\d*(?:\.\d+)?))?$')
-        lastv = -1
+        lastv = None
+        ts = []
+        vs = []
         for n in args:
             m = rx.match(n)
             if m:
                 cval, cmin = m.groups()
                 val = self.sval(cval)
-                min = float(cmin) if cmin and cmin != '.' else mins
+                min = (float(cmin) if cmin and cmin != '.' else mins) * self.base.fdur
                 sec = int(min * 60)
                 if lastv == val:
-                    self.steps[-1].sec += sec
+                    ts[-1] += min
                 else:
-                    self.steps.append(Step(val, sec))    
+                    ts.append(min)
+                    vs.append(val)
                 lastv = val
-        self.sec = sum([s.sec for s in self.steps])
+        ts = self.mml(ts)
+        ts = [int(t * 60) for t in ts]
+        self.sec = sum(ts)
+        self.steps = [Step(v, s) for v, s in zip(vs, ts)]
 
     def canStart(self) -> tuple:
         if self.steps:
@@ -225,7 +234,7 @@ class SeqRand(Sequence):
         self.vals = vals[minv:]
         self.set = set(self.vals)
         self.vol = len(self.vals)
-        self.dur = float(dur)
+        self.dur = float(dur) * self.base.fdur
         self.sec = int(self.dur * 60)
         self.num = int(num)
         self.maxv = maxv
@@ -247,9 +256,6 @@ class SeqRand(Sequence):
         tmax = min(self.maxv, val + 2) + 1
         sel = [v for v in range(tmin, tmax) if v != val]
         return random.choice(sel)
-
-    # def vol(self, a:list) -> float:
-    #     return len(set(a).intersection(self.set))
 
     def canStart(self) -> tuple:
         return (self.minv, self.maxv)
@@ -296,15 +302,13 @@ class SeqRand(Sequence):
             if sw and self.ok(l1):
                 nfd += 1
                 vol = len(set(l1).intersection(self.vals))
-                # print(*l1, ':', vol, self.vol)
                 if vol > lvol:
-                    # print('*')
                     res = l1.copy()
                     if vol == self.vol or nfd > 2: break
                     lvol = vol
         
         
-        ts = [random.uniform(1, 2) for n in range(self.num)]
+        ts = [random.uniform(1, 2) for _ in range(self.num)]
         fk =  max(1.0, self.xav / res.count(self.fav))
         for n, v in enumerate(res):
             ts[n] *= self.tfaks[v] * (fk if v == self.fav else 1)
@@ -343,11 +347,15 @@ class Runtime(Base):
         self.fs -= 1
 
     def add(self, args):
-        opts, args = getopt(args, 'SPIB:Llrt:s:')
+        opts, args = getopt(args, 'SPIB:Llrt:s:d:')
 
         for o, v in opts:
+            # shift up values
             if (o == '-s'):
                 self.up = int(v)
+            # duration factor
+            elif (o == '-d'):
+                self.fdur = float(v)
 
         if (args and isfile(args[0])):
             self.addF(args[0])
